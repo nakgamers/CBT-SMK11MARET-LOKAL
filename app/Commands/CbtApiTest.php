@@ -21,7 +21,7 @@ class CbtApiTest extends BaseCommand
 {
     protected $group       = 'CBT';
     protected $name        = 'cbt:apitest';
-    protected $description = 'Smoke test API v1 + esai: auth token, mulai, jawab batch, selesai, penilaian admin.';
+    protected $description = 'Smoke test API v1 + esai: auth token, mulai, jawab batch, selesai, penilaian admin, sinkronisasi offline (deadline mundur).';
     protected $usage       = 'cbt:apitest [--url http://localhost:8086]';
     protected $options     = ['--url' => 'Base URL server yang sedang berjalan'];
 
@@ -122,10 +122,13 @@ class CbtApiTest extends BaseCommand
             ], true);
 
             // admin khusus uji (password bcrypt 'apitest123')
-            $ids['admin'] = (int) $db->table('admins')->insert([
+            // Catatan: BaseBuilder::insert() mengembalikan bool, BUKAN id —
+            // ambil id lewat insertID().
+            $db->table('admins')->insert([
                 'nama' => 'Admin API Uji', 'username' => '__apiadmin__',
                 'password_hash' => password_hash('apitest123', PASSWORD_DEFAULT), 'aktif' => 1,
-            ], true);
+            ]);
+            $ids['admin'] = (int) $db->insertID();
 
             CLI::write('Fixture dibuat: bank campuran 3 PG + 2 esai, 2 ujian, 2 siswa, 1 admin.', 'cyan');
             CLI::newLine();
@@ -200,8 +203,8 @@ class CbtApiTest extends BaseCommand
             $peta = model(AnswerModel::class)->petaAttempt((int) $attempt['id']);
             $this->ok(count($peta) === 5, 'Tepat 5 jawaban tersimpan di DB (dapat ' . count($peta) . ')');
             $this->ok(($peta[$es1]['jawaban_teks'] ?? '') === 'Jawaban esai pertama, cukup panjang.', 'Teks esai tersimpan di jawaban_teks');
-            $this->ok(($peta[$es1]['jawaban'] ?? 'x') === null, 'Kolom jawaban CHAR tetap NULL untuk esai');
-            $this->ok(($peta[$pg1]['benar'] ?? 'x') === null, 'Flag benar PG belum ditulis sebelum finalisasi');
+            $this->ok(array_key_exists('jawaban', $peta[$es1]) && $peta[$es1]['jawaban'] === null, 'Kolom jawaban CHAR tetap NULL untuk esai');
+            $this->ok(array_key_exists('benar', $peta[$pg1]) && $peta[$pg1]['benar'] === null, 'Flag benar PG belum ditulis sebelum finalisasi');
 
             // validasi: opsi ngawur & esai > 5000 karakter ditolak
             $r = $this->apiJson('POST', 'api/v1/ujian/' . $ids['exam'] . '/jawab', ['question_id' => $pg1, 'jawaban' => 'Z']);
@@ -298,17 +301,30 @@ class CbtApiTest extends BaseCommand
             $this->ok($r['code'] === 200, 'Mulai ujian selfie setelah selfie berhasil');
             @unlink($foto);
 
-            // ------------------------------------------------------- I. sinkronisasi telat
+            // ------------------------------------------------------- I. sinkronisasi offline (OPSI 3)
             CLI::newLine();
-            CLI::write('I. Jawaban telat (TODO sinkronisasi-telat)', 'yellow');
+            CLI::write('I. Sinkronisasi offline — deadline mundur (OPSI 3)', 'yellow');
             $att2 = model(AttemptModel::class)->findAktif($ids['exam'], $ids['siswa2']);
+            // jaring pengaman: tanpa offline_seconds, jawaban telat tetap diterima + ditandai
             model(AttemptModel::class)->update((int) $att2['id'], ['deadline_at' => date('Y-m-d H:i:s', time() - 60)]);
             $r = $this->apiJson('POST', 'api/v1/ujian/' . $ids['exam'] . '/jawab', ['question_id' => $pg2, 'jawaban' => 'B'], $this->token2);
             $this->ok($r['code'] === 200 && ($r['json']['sinkronisasi_telat'] ?? false) === true, 'Jawaban setelah deadline tetap diterima + ditandai sinkronisasi_telat');
             $peta2 = model(AnswerModel::class)->petaAttempt((int) $att2['id']);
             $this->ok(($peta2[$pg2]['jawaban'] ?? '') === 'B', 'Jawaban telat tersimpan di DB');
+            // OPSI 3: dengan offline_seconds, deadline mundur & jawaban dihitung tepat waktu
+            model(AttemptModel::class)->update((int) $att2['id'], ['deadline_at' => date('Y-m-d H:i:s', time() - 60)]);
+            $deadlineLama = (string) model(AttemptModel::class)->find((int) $att2['id'])['deadline_at'];
+            $r = $this->apiJson('POST', 'api/v1/ujian/' . $ids['exam'] . '/jawab', ['question_id' => $pg3, 'jawaban' => 'C', 'offline_seconds' => 3600], $this->token2);
+            $this->ok($r['code'] === 200 && ($r['json']['sinkronisasi_telat'] ?? true) === false, 'Jawaban + offline_seconds 3600 -> sinkronisasi_telat = false');
+            $this->ok(($r['json']['deadline_mundur_detik'] ?? 0) === 3600, 'Respons melaporkan deadline_mundur_detik = 3600');
+            $att2c = model(AttemptModel::class)->find((int) $att2['id']);
+            $this->ok(strtotime((string) $att2c['deadline_at']) - strtotime($deadlineLama) === 3600, 'deadline_at di DB mundur tepat 3600 detik');
+            $peta2 = model(AnswerModel::class)->petaAttempt((int) $att2['id']);
+            $this->ok(($peta2[$pg3]['jawaban'] ?? '') === 'C', 'Jawaban sinkronisasi tersimpan di DB');
+            $r = $this->apiJson('POST', 'api/v1/ujian/' . $ids['exam'] . '/jawab', ['question_id' => $pg3, 'jawaban' => 'C', 'offline_seconds' => 90000], $this->token2);
+            $this->ok($r['code'] === 422, 'offline_seconds > 86400 -> 422');
             $att2b = model(AttemptModel::class)->find((int) $att2['id']);
-            $this->ok($att2b['status'] === 'berlangsung', 'Attempt telat TIDAK auto-finalisasi oleh endpoint jawab');
+            $this->ok($att2b['status'] === 'berlangsung', 'Attempt TIDAK auto-finalisasi oleh endpoint jawab');
 
             // ------------------------------------------------------- J. web esai
             CLI::newLine();
@@ -330,7 +346,7 @@ class CbtApiTest extends BaseCommand
             // kumpulkan attempt siswa 2, lalu halaman hasil web harus menampilkan
             // "Menunggu penilaian" (skor NULL karena esai belum dinilai)
             $r = $this->apiJson('POST', 'api/v1/ujian/' . $ids['exam'] . '/selesai', [], $this->token2);
-            $this->ok($r['code'] === 200 && ($r['json']['hasil']['skor'] ?? 'x') === null, 'Selesai siswa 2 -> skor NULL (esai menunggu penilaian)');
+            $this->ok($r['code'] === 200 && array_key_exists('skor', $r['json']['hasil'] ?? []) && $r['json']['hasil']['skor'] === null, 'Selesai siswa 2 -> skor NULL (esai menunggu penilaian)');
             $g = $this->getWeb('siswa/hasil/' . $ids['exam'], $this->jarWeb);
             $this->ok($g['code'] === 200 && str_contains($g['body'], 'Menunggu penilaian'), 'Halaman hasil web menampilkan "Menunggu penilaian"');
         } finally {
@@ -354,6 +370,8 @@ class CbtApiTest extends BaseCommand
             if ($ids['admin']) {
                 $db->table('admins')->where('id', $ids['admin'])->delete();
             }
+            // jaring pengaman: hapus juga bila id meleset
+            $db->table('admins')->where('username', '__apiadmin__')->delete();
             @unlink($this->jarWeb);
             @unlink($this->jarAdmin);
             CLI::newLine();

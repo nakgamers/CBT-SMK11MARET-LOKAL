@@ -17,11 +17,15 @@ use App\Models\SelfieModel;
  * Logika ujian (buat attempt, urutan soal, penilaian) dipakai ulang dari
  * ExamService / AttemptModel — sama persis dengan jalur web.
  *
- * TODO(sinkronisasi-telat): kebijakan jawaban offline yang tiba SETELAH
- * deadline attempt BELUM diputuskan user (opsi: dihitung / ditolak /
- * deadline mundur). Saat ini endpoint jawab() TETAP menerima & menyimpan
- * jawaban telat dan menandainya di respons ("sinkronisasi_telat": true).
- * Perilaku ini SEMENTARA — jangan jadikan final tanpa keputusan user.
+ * Kebijakan sinkronisasi offline (diputuskan Pian 17 Nov 2026, OPSI 3):
+ * jawaban tersimpan lokal di HP selama offline, lalu tersinkron ke server
+ * setelah online; DEADLINE MUNDUR selama offline — aplikasi mengirim
+ * `offline_seconds` (durasi offline, maks 86400 dtk/sinkronisasi) bersama
+ * batch jawaban, server menggeser deadline_at sejauh itu (mekanisme yang
+ * sama dengan pause-timer), sehingga jawaban yang tadinya "telat" dihitung
+ * tepat waktu. Sebagai jaring pengaman, jawaban yang tetap telat setelah
+ * perpanjangan pun TETAP diterima & disimpan (ditandai
+ * "sinkronisasi_telat": true) — tidak ada jawaban siswa yang hilang diam-diam.
  */
 class ExamController extends BaseApi
 {
@@ -173,6 +177,14 @@ class ExamController extends BaseApi
      * Tunggal: {"question_id": 12, "jawaban": "B", "ragu": false}
      * Batch:   {"jawaban": [{"question_id": 12, "jawaban": "B"}, ...]}
      * Esai: "jawaban" berisi teks bebas (maks 5000 karakter).
+     *
+     * Sinkronisasi offline (kebijakan OPSI 3, diputuskan Pian 17 Nov 2026):
+     * aplikasi boleh menyertakan "offline_seconds" (0..86400) — durasi HP
+     * offline sejak jawaban terakhir tersimpan. Server menggeser deadline
+     * attempt sejauh itu (mekanisme pause-timer) SEBELUM menilai telat
+     * tidaknya jawaban, sehingga jawaban hasil sinkronisasi dihitung tepat
+     * waktu. Tanpa field ini, jawaban yang tiba setelah deadline tetap
+     * diterima & disimpan sebagai jaring pengaman (sinkronisasi_telat: true).
      */
     public function jawab(int $examId)
     {
@@ -188,12 +200,31 @@ class ExamController extends BaseApi
             return $this->json(['ok' => false, 'error' => 'Ujian sudah ditutup.'], 409);
         }
 
-        // TODO(sinkronisasi-telat): jawaban yang tiba setelah deadline saat
-        // ini TETAP diterima & disimpan (lihat catatan di kepala file).
-        // Keputusan final (dihitung / ditolak / deadline mundur) menunggu user.
+        $input = $this->badan();
+
+        // Deadline mundur selama offline (OPSI 3): geser deadline dulu,
+        // baru nilai telat tidaknya jawaban.
+        $offlineSeconds = $input['offline_seconds'] ?? null;
+        $deadlineMundur = 0;
+        if ($offlineSeconds !== null) {
+            $offlineSeconds = filter_var($offlineSeconds, FILTER_VALIDATE_INT);
+            if ($offlineSeconds === false || $offlineSeconds < 0 || $offlineSeconds > 86400) {
+                return $this->json(['ok' => false, 'error' => 'offline_seconds harus 0..86400 detik.'], 422);
+            }
+            if ($offlineSeconds > 0) {
+                $deadlineBaru = strtotime((string) $attempt['deadline_at']) + $offlineSeconds;
+                model(AttemptModel::class)->update((int) $attempt['id'], [
+                    'deadline_at' => date('Y-m-d H:i:s', $deadlineBaru),
+                ]);
+                $attempt['deadline_at'] = date('Y-m-d H:i:s', $deadlineBaru);
+                $deadlineMundur         = $offlineSeconds;
+            }
+        }
+
+        // Jawaban yang tetap telat setelah perpanjangan deadline tetap
+        // diterima & disimpan (jaring pengaman — tidak ada jawaban yang hilang).
         $telat = time() >= strtotime((string) $attempt['deadline_at']);
 
-        $input = $this->badan();
         $items = $input['jawaban'] ?? null;
         if (! is_array($items)) {
             $items = [[
@@ -250,7 +281,11 @@ class ExamController extends BaseApi
             'disimpan'          => $disimpan,
             'ditolak'           => $ditolak,
             'sisa_detik'        => max(0, strtotime((string) $attempt['deadline_at']) - time()),
-            // TODO(sinkronisasi-telat): flag sementara — lihat catatan file.
+            'deadline_at'       => $attempt['deadline_at'],
+            // OPSI 3: berapa detik deadline dimundurkan oleh sinkronisasi ini.
+            'deadline_mundur_detik' => $deadlineMundur,
+            // Jaring pengaman: true bila jawaban tetap tiba setelah deadline
+            // (sudah dimundurkan pun) — jawaban tetap disimpan.
             'sinkronisasi_telat' => $telat,
         ]);
     }
