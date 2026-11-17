@@ -136,7 +136,11 @@ class Exams extends BaseController
 
         $hasil  = model(AttemptModel::class)->hasilUjian($id);
         $selesai = array_filter($hasil, static fn ($h) => $h['status'] === 'selesai');
-        $skor    = array_map(static fn ($h) => (float) $h['skor'], $selesai);
+        // Skor NULL = esai belum dinilai: jangan ikut rata-rata/max/min
+        // (casting ke float akan membuatnya jadi 0 dan merusak statistik).
+        $skor    = array_values(array_filter(
+            array_map(static fn ($h) => $h['skor'] === null ? null : (float) $h['skor'], $selesai)
+        ));
 
         // siswa yang seharusnya ikut tapi belum ada attempt sama sekali
         $semua  = model(StudentModel::class)->where('aktif', 1)->orderBy('kelas')->orderBy('nama')->findAll();
@@ -194,7 +198,7 @@ class Exams extends BaseController
                 (int) $h['benar'],
                 (int) $h['salah'],
                 (int) $h['kosong'],
-                (float) $h['skor'],
+                $h['skor'] === null ? '' : (float) $h['skor'],
                 $h['submitted_at'] ?? '',
             ];
         }
@@ -302,9 +306,24 @@ class Exams extends BaseController
             if (! isset($map[$qid])) {
                 continue; // soal dihapus admin setelah ujian
             }
+            $q = $map[$qid];
+            if (($q['tipe'] ?? 'pg') === 'esai') {
+                $daftar[] = $q + [
+                    'no'           => $i + 1,
+                    'tipe'         => 'esai',
+                    'jawaban'      => null,
+                    'jawaban_teks' => $jawab[$qid]['jawaban_teks'] ?? null,
+                    'nilai'        => $jawab[$qid]['nilai'] ?? null,
+                    'dinilai'      => (int) ($jawab[$qid]['dinilai'] ?? 0) === 1,
+                    'ragu'         => ! empty($jawab[$qid]['ragu']),
+                    'benar'        => null, // esai tidak punya benar/salah
+                ];
+                continue;
+            }
             $isi = $jawab[$qid]['jawaban'] ?? null;
-            $daftar[] = $map[$qid] + [
+            $daftar[] = $q + [
                 'no'      => $i + 1,
+                'tipe'    => 'pg',
                 'jawaban' => $isi,
                 'ragu'    => ! empty($jawab[$qid]['ragu']),
                 // ambil dari flag tersimpan; null (belum dinilai) dihitung ulang
@@ -312,7 +331,7 @@ class Exams extends BaseController
                     ? null
                     : (isset($jawab[$qid]['benar'])
                         ? (bool) $jawab[$qid]['benar']
-                        : strtoupper($isi) === strtoupper((string) $map[$qid]['kunci'])),
+                        : strtoupper($isi) === strtoupper((string) $q['kunci'])),
             ];
         }
 
@@ -323,6 +342,131 @@ class Exams extends BaseController
             'attempt' => $attempt,
             'daftar'  => $daftar,
         ]);
+    }
+
+    /**
+     * Halaman penilaian esai satu siswa: daftar jawaban esai + input nilai
+     * 0..bobot per soal. Hanya untuk attempt yang sudah selesai.
+     */
+    public function nilaiEsai(int $examId, int $studentId)
+    {
+        $exam  = model(ExamModel::class)->withBank($examId);
+        $siswa = model(StudentModel::class)->find($studentId);
+        if (! $exam || ! $siswa) {
+            return redirect()->to(site_url('admin/ujian'))->with('error', 'Data tidak ditemukan.');
+        }
+
+        $attemptModel = model(AttemptModel::class);
+        $attempt      = $attemptModel->findAktif($examId, $studentId);
+        if (! $attempt) {
+            return redirect()->to(site_url('admin/ujian/hasil/' . $examId))
+                ->with('error', 'Siswa ini belum mengerjakan ujian tersebut.');
+        }
+        if ($attempt['status'] !== 'selesai') {
+            return redirect()->to(site_url('admin/ujian/jawaban/' . $examId . '/' . $studentId))
+                ->with('error', 'Esai baru bisa dinilai setelah siswa mengumpulkan ujian.');
+        }
+
+        $ids   = $attemptModel->urutanIds($attempt);
+        $jawab = model(AnswerModel::class)->petaAttempt((int) $attempt['id']);
+
+        $map = [];
+        if ($ids !== []) {
+            foreach (model(QuestionModel::class)->whereIn('id', $ids)->findAll() as $q) {
+                $map[(int) $q['id']] = $q;
+            }
+        }
+
+        $esai = [];
+        foreach ($ids as $i => $qid) {
+            if (! isset($map[$qid]) || ($map[$qid]['tipe'] ?? 'pg') !== 'esai') {
+                continue;
+            }
+            $esai[] = $map[$qid] + [
+                'no'           => $i + 1,
+                'jawaban_teks' => $jawab[$qid]['jawaban_teks'] ?? null,
+                'nilai'        => $jawab[$qid]['nilai'] ?? null,
+                'dinilai'      => (int) ($jawab[$qid]['dinilai'] ?? 0) === 1,
+                'answer_id'    => $jawab[$qid]['id'] ?? null,
+            ];
+        }
+
+        if ($esai === []) {
+            return redirect()->to(site_url('admin/ujian/jawaban/' . $examId . '/' . $studentId))
+                ->with('info', 'Ujian ini tidak mengandung soal esai.');
+        }
+
+        return view('admin/nilai_esai', [
+            'title'   => 'Nilai Esai — ' . $siswa['nama'],
+            'exam'    => $exam,
+            'siswa'   => $siswa,
+            'attempt' => $attempt,
+            'esai'    => $esai,
+        ]);
+    }
+
+    /** Simpan nilai esai lalu hitung ulang skor attempt. */
+    public function simpanNilaiEsai(int $examId, int $studentId)
+    {
+        $exam  = model(ExamModel::class)->withBank($examId);
+        $siswa = model(StudentModel::class)->find($studentId);
+        if (! $exam || ! $siswa) {
+            return redirect()->to(site_url('admin/ujian'))->with('error', 'Data tidak ditemukan.');
+        }
+
+        $attemptModel = model(AttemptModel::class);
+        $attempt      = $attemptModel->findAktif($examId, $studentId);
+        if (! $attempt || $attempt['status'] !== 'selesai') {
+            return redirect()->to(site_url('admin/ujian/hasil/' . $examId))
+                ->with('error', 'Attempt belum selesai, esai belum bisa dinilai.');
+        }
+
+        $nilaiPost = $this->request->getPost('nilai');
+        $nilaiPost = is_array($nilaiPost) ? $nilaiPost : [];
+
+        $answerModel = model(AnswerModel::class);
+        $jawab       = $answerModel->petaAttempt((int) $attempt['id']);
+        $ids         = $attemptModel->urutanIds($attempt);
+        $map         = [];
+        if ($ids !== []) {
+            foreach (model(QuestionModel::class)->whereIn('id', $ids)->findAll() as $q) {
+                $map[(int) $q['id']] = $q;
+            }
+        }
+
+        $dinilai = 0;
+        foreach ($nilaiPost as $qidRaw => $nilaiRaw) {
+            $qid = (int) $qidRaw;
+            if (! isset($map[$qid]) || ($map[$qid]['tipe'] ?? 'pg') !== 'esai') {
+                continue; // hanya soal esai milik attempt ini yang boleh dinilai
+            }
+            $row = $jawab[$qid] ?? null;
+            if ($row === null) {
+                continue; // siswa tidak menjawab soal ini — tetap belum dinilai
+            }
+            $bobot = max(1, (int) $map[$qid]['bobot']);
+            $nilai = filter_var($nilaiRaw, FILTER_VALIDATE_FLOAT);
+            if ($nilai === false) {
+                continue; // kosong/tidak valid: lewati, jangan timpa nilai lama
+            }
+            $nilai = min($bobot, max(0, $nilai));
+            $answerModel->update((int) $row['id'], ['nilai' => $nilai, 'dinilai' => 1]);
+            $dinilai++;
+        }
+
+        $attempt = $attemptModel->hitungUlangSkor((int) $attempt['id']);
+
+        $pesan = $dinilai > 0
+            ? "Nilai esai disimpan ({$dinilai} soal)."
+            : 'Tidak ada nilai yang disimpan.';
+        if ($attempt['skor'] !== null) {
+            $pesan .= ' Skor akhir: ' . number_format((float) $attempt['skor'], 2, ',', '.') . '.';
+        } else {
+            $pesan .= ' Masih ada esai yang belum dinilai.';
+        }
+
+        return redirect()->to(site_url('admin/ujian/jawaban/' . $examId . '/' . $studentId))
+            ->with('success', $pesan);
     }
 
     /** Hapus attempt agar siswa bisa mengulang (mis. listrik mati saat ujian). */

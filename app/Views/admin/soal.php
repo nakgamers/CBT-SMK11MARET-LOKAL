@@ -26,7 +26,11 @@
   <div class="card">
     <div class="card-head">
       <h3>Soal <?= $i + 1 ?></h3>
-      <span class="badge badge-selesai">Kunci: <?= esc($q['kunci']) ?></span>
+      <?php if (($q['tipe'] ?? 'pg') === 'esai'): ?>
+        <span class="badge badge-belum">Esai</span>
+      <?php else: ?>
+        <span class="badge badge-selesai">Kunci: <?= esc($q['kunci']) ?></span>
+      <?php endif ?>
       <span class="badge badge-nonaktif">Bobot <?= (int) $q['bobot'] ?></span>
       <button class="btn btn-ghost btn-sm" onclick='formSoal(<?= json_encode($q, JSON_HEX_APOS | JSON_HEX_QUOT) ?>)'>Edit</button>
       <form method="post" action="<?= site_url('admin/soal/' . $bank['id'] . '/hapus/' . $q['id']) ?>" style="display:inline"
@@ -40,6 +44,10 @@
       <?php if (! empty($q['gambar'])): ?>
         <img class="q-img" style="max-height:180px" src="<?= base_url('uploads/soal/' . $q['gambar']) ?>" alt="Gambar soal <?= $i + 1 ?>">
       <?php endif ?>
+      <?php if (($q['tipe'] ?? 'pg') === 'esai'): ?>
+        <div class="small muted">Soal esai &mdash; jawaban teks, dinilai manual oleh guru.</div>
+      <?php endif ?>
+      <?php if (($q['tipe'] ?? 'pg') === 'pg'): ?>
       <?php foreach (['A', 'B', 'C', 'D', 'E'] as $k):
           $isi = $q['opsi_' . strtolower($k)];
           if ($isi === null || $isi === '') { continue; }
@@ -48,6 +56,7 @@
           <span class="k"><?= $k ?></span><span><?= cbt_render_soal($isi) ?></span>
         </div>
       <?php endforeach ?>
+      <?php endif ?>
     </div>
   </div>
 <?php endforeach ?>
@@ -65,6 +74,15 @@
         <div class="alert alert-info small">
           Tempel langsung dari Word. Teks, pangkat, tabel, dan gambar rumus akan dipertahankan serta disimpan lokal.
           Gambar yang gagal dibaca akan diberi peringatan—jangan simpan sebelum diperbaiki.
+        </div>
+
+        <div class="field">
+          <label for="q_tipe">Tipe Soal</label>
+          <select id="q_tipe" name="tipe" onchange="aturTipeSoal()">
+            <option value="pg">Pilihan Ganda</option>
+            <option value="esai">Esai (jawaban teks, dinilai manual oleh guru)</option>
+          </select>
+          <div class="hint">Soal esai tidak punya opsi dan kunci; nilainya diisi guru setelah ujian dikumpulkan.</div>
         </div>
 
         <div class="field rich-field" data-value="q_teks">
@@ -86,8 +104,8 @@
           <div class="hint">Notasi natural tetap didukung: <b>sqrt(x+4)</b>, <b>x^2</b>, <b>x_1</b>, <b>(5x-1)/(x+4)</b>.</div>
         </div>
 
-        <div class="alert alert-info small">Pilihan ganda A&ndash;E: kelima opsi wajib diisi.</div>
-        <div class="grid-2 rich-options">
+        <div class="alert alert-info small" id="infoOpsi">Pilihan ganda A&ndash;E: kelima opsi wajib diisi.</div>
+        <div class="grid-2 rich-options" id="blokOpsi">
           <?php foreach (['a' => 'A', 'b' => 'B', 'c' => 'C', 'd' => 'D', 'e' => 'E'] as $huruf => $label): ?>
             <div class="field rich-field" data-value="q_<?= $huruf ?>">
               <label for="q_<?= $huruf ?>_editor">Opsi <?= $label ?></label>
@@ -189,6 +207,8 @@ function formSoal(q) {
   richPending = 0;
   document.getElementById('q_judul').textContent = q ? 'Edit Soal' : 'Tambah Soal';
   v('q_id', q ? q.id : '');
+  v('q_tipe', q ? (q.tipe || 'pg') : 'pg');
+  aturTipeSoal();
   setEditor('q_teks', q ? q.teks : '');
   setEditor('q_a', q ? q.opsi_a : '');
   setEditor('q_b', q ? q.opsi_b : '');
@@ -412,17 +432,28 @@ document.querySelectorAll('.rich-field').forEach(field => {
   });
 });
 
+function aturTipeSoal() {
+  const esai = document.getElementById('q_tipe').value === 'esai';
+  document.getElementById('blokOpsi').style.display = esai ? 'none' : '';
+  document.getElementById('infoOpsi').style.display = esai ? 'none' : '';
+  document.getElementById('q_kunci').required = !esai;
+}
+
 formEditor.addEventListener('submit', e => {
   document.querySelectorAll('.rich-field').forEach(sinkronkan);
+  // Blok opsi yang tersembunyi (soal esai) tidak ikut diperiksa.
   const kosong = [...document.querySelectorAll('.rich-field')].find(field => {
+    if (field.offsetParent === null) return false;
     const ed = field.querySelector('.rich-editor');
     return ed.textContent.trim() === '' && !ed.querySelector('img');
   });
   const gagal = formEditor.querySelector('.rich-missing-image');
   if (richPending > 0 || gagal || kosong) {
     e.preventDefault();
+    const esai = document.getElementById('q_tipe').value === 'esai';
     const pesan = richPending > 0 ? 'Tunggu sampai semua gambar selesai diunggah.'
       : gagal ? 'Ada gambar rumus yang gagal dibaca. Hapus tanda merah lalu tempel gambarnya sendiri atau gunakan tombol kamera.'
+      : esai ? 'Pertanyaan wajib diisi.'
       : 'Pertanyaan dan semua opsi A–E wajib diisi.';
     if (window.Swal) Swal.fire({icon: 'warning', title: 'Belum bisa disimpan', text: pesan}); else alert(pesan);
     (kosong?.querySelector('.rich-editor'))?.focus();

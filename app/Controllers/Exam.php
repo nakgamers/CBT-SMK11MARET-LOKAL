@@ -79,7 +79,7 @@ class Exam extends BaseController
                         ->with('error', 'Token ujian salah.');
                 }
             }
-            $attempt = $this->buatAttempt($exam, (int) $siswa['id']);
+            $attempt = \App\Libraries\ExamService::buatAttempt($exam, (int) $siswa['id'], $this->request->getIPAddress());
         }
 
         if ($attempt['status'] === 'selesai') {
@@ -95,7 +95,7 @@ class Exam extends BaseController
         }
 
         $ids   = $attemptModel->urutanIds($attempt);
-        $soal  = $this->soalTerurut($ids, (bool) $exam['acak_opsi'], (int) $attempt['id']);
+        $soal  = \App\Libraries\ExamService::soalTerurut($ids, (bool) $exam['acak_opsi'], (int) $attempt['id']);
         $jawab = model(AnswerModel::class)->petaAttempt((int) $attempt['id']);
 
         return view('siswa/kerjakan', [
@@ -134,24 +134,47 @@ class Exam extends BaseController
             ]);
         }
 
-        $qid     = (int) $this->request->getPost('question_id');
-        $jawaban = strtoupper(trim((string) $this->request->getPost('jawaban')));
-        $ragu    = $this->request->getPost('ragu');
+        $qid  = (int) $this->request->getPost('question_id');
+        $ragu = $this->request->getPost('ragu');
 
         // soal harus benar-benar milik attempt ini
         if (! in_array($qid, model(AttemptModel::class)->urutanIds($attempt), true)) {
             return $this->response->setStatusCode(422)->setJSON(['ok' => false, 'error' => 'Soal tidak valid.']);
         }
-        if ($jawaban !== '' && ! in_array($jawaban, ['A', 'B', 'C', 'D', 'E'], true)) {
-            return $this->response->setStatusCode(422)->setJSON(['ok' => false, 'error' => 'Pilihan tidak valid.']);
+
+        $soal = model(QuestionModel::class)->find($qid);
+        if (! $soal) {
+            return $this->response->setStatusCode(422)->setJSON(['ok' => false, 'error' => 'Soal tidak valid.']);
         }
 
-        model(AnswerModel::class)->simpan(
-            (int) $attempt['id'],
-            $qid,
-            $jawaban === '' ? null : $jawaban,
-            $ragu === null ? null : (bool) (int) $ragu
-        );
+        $answerModel = model(AnswerModel::class);
+        if (($soal['tipe'] ?? 'pg') === 'esai') {
+            // Esai: teks bebas, maks 5000 karakter, dibersihkan dari karakter
+            // Office yang bermasalah (cbt_helper). Disimpan apa adanya —
+            // penilaian dilakukan manual oleh guru, bukan otomatis.
+            $teks = cbt_bersihkan_office((string) $this->request->getPost('jawaban'));
+            if (mb_strlen($teks) > 5000) {
+                return $this->response->setStatusCode(422)->setJSON(['ok' => false, 'error' => 'Jawaban esai maksimal 5000 karakter.']);
+            }
+            $answerModel->simpanTeks(
+                (int) $attempt['id'],
+                $qid,
+                $teks === '' ? null : $teks,
+                $ragu === null ? null : (bool) (int) $ragu
+            );
+        } else {
+            $jawaban = strtoupper(trim((string) $this->request->getPost('jawaban')));
+            if ($jawaban !== '' && ! in_array($jawaban, ['A', 'B', 'C', 'D', 'E'], true)) {
+                return $this->response->setStatusCode(422)->setJSON(['ok' => false, 'error' => 'Pilihan tidak valid.']);
+            }
+
+            $answerModel->simpan(
+                (int) $attempt['id'],
+                $qid,
+                $jawaban === '' ? null : $jawaban,
+                $ragu === null ? null : (bool) (int) $ragu
+            );
+        }
 
         return $this->response->setJSON([
             'ok'   => true,
@@ -372,73 +395,6 @@ class Exam extends BaseController
         return null;
     }
 
-    private function buatAttempt(array $exam, int $studentId): array
-    {
-        $ids = model(QuestionModel::class)->idsUntukUjian(
-            (int) $exam['bank_id'],
-            (int) $exam['jumlah_soal'],
-            (bool) $exam['acak_soal']
-        );
-
-        // deadline = paling cepat antara (mulai kerja + durasi) dan akhir jadwal
-        $deadline = min(time() + (int) $exam['durasi_menit'] * 60, strtotime((string) $exam['selesai_at']));
-
-        $model = model(AttemptModel::class);
-        $id    = $model->insert([
-            'exam_id'     => (int) $exam['id'],
-            'student_id'  => $studentId,
-            'urutan'      => json_encode(array_values($ids)),
-            'started_at'  => date('Y-m-d H:i:s'),
-            'deadline_at' => date('Y-m-d H:i:s', $deadline),
-            'status'      => 'berlangsung',
-            'ip'          => $this->request->getIPAddress(),
-        ], true);
-
-        return $model->find($id);
-    }
-
-    /**
-     * Ambil soal sesuai urutan $ids. Bila $acakOpsi, urutan opsi diacak
-     * deterministik per (attempt, soal) — tidak perlu disimpan, hasilnya
-     * sama setiap kali halaman dibuka.
-     *
-     * @param list<int> $ids
-     */
-    private function soalTerurut(array $ids, bool $acakOpsi, int $attemptId): array
-    {
-        if ($ids === []) {
-            return [];
-        }
-
-        $rows = model(QuestionModel::class)->whereIn('id', $ids)->findAll();
-        $map  = [];
-        foreach ($rows as $r) {
-            $map[(int) $r['id']] = $r;
-        }
-
-        $out = [];
-        foreach ($ids as $qid) {
-            if (! isset($map[$qid])) {
-                continue; // soal dihapus admin setelah ujian dimulai
-            }
-            $q    = $map[$qid];
-            $urut = [];
-            foreach (['A', 'B', 'C', 'D', 'E'] as $k) {
-                if (($q['opsi_' . strtolower($k)] ?? '') !== '' && $q['opsi_' . strtolower($k)] !== null) {
-                    $urut[] = $k;
-                }
-            }
-
-            if ($acakOpsi && count($urut) > 1) {
-                mt_srand($attemptId * 100000 + $qid);
-                shuffle($urut);
-                mt_srand();
-            }
-
-            $q['urut_opsi'] = $urut;
-            $out[]          = $q;
-        }
-
-        return $out;
-    }
+    // Pembuatan attempt & urutan soal tinggal di App\Libraries\ExamService
+    // (dipakai bersama jalur web dan API v1 — satu sumber kebenaran).
 }

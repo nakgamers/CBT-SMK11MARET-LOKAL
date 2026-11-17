@@ -37,6 +37,7 @@ class Filters extends BaseFilters
         'performance'   => PerformanceMetrics::class,
         'adminAuth'     => \App\Filters\AdminAuth::class,
         'studentAuth'   => \App\Filters\StudentAuth::class,
+        'apiAuth'       => \App\Filters\ApiAuth::class,
     ];
 
     /**
@@ -75,7 +76,9 @@ class Filters extends BaseFilters
      */
     public array $globals = [
         'before' => [
-            'csrf' => ['except' => []],
+            // API v1 memakai token Bearer, bukan cookie — CSRF tidak berlaku.
+            // JANGAN cabut filter CSRF global untuk jalur web.
+            'csrf' => ['except' => ['api/*']],
         ],
         'after' => [
             // 'honeypot',

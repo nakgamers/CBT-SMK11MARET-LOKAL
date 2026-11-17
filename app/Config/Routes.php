@@ -31,6 +31,23 @@ $routes->group('siswa', ['filter' => 'studentAuth'], static function ($routes): 
     $routes->get('absen/(:num)/lihat/(:segment)', 'Selfie::lihat/$1/$2'); // nama file divalidasi ketat di controller
 });
 
+// ---------------------------------------------------------------- API v1 (aplikasi Android, token Bearer)
+$routes->group('api/v1', static function ($routes): void {
+    $routes->post('auth/login', 'Api\AuthController::login');
+
+    $routes->group('', ['filter' => 'apiAuth'], static function ($routes): void {
+        $routes->get('ujian', 'Api\ExamController::daftar');
+        $routes->get('ujian/(:num)', 'Api\ExamController::detail/$1');
+        $routes->post('ujian/(:num)/mulai', 'Api\ExamController::mulai/$1');
+        $routes->get('ujian/(:num)/soal', 'Api\ExamController::soal/$1');
+        $routes->post('ujian/(:num)/jawab', 'Api\ExamController::jawab/$1');
+        $routes->post('ujian/(:num)/selesai', 'Api\ExamController::selesai/$1');
+        $routes->get('ujian/(:num)/hasil', 'Api\ExamController::hasil/$1');
+        $routes->post('ujian/(:num)/selfie', 'Api\ExamController::selfie/$1');
+        $routes->post('ujian/(:num)/pause-timer', 'Api\ExamController::pauseTimer/$1');
+    });
+});
+
 // ---------------------------------------------------------------- admin
 $routes->get('admin/login', 'Admin\Auth::login');
 $routes->post('admin/login', 'Admin\Auth::attempt');
@@ -70,6 +87,8 @@ $routes->group('admin', ['filter' => 'adminAuth'], static function ($routes): vo
     $routes->get('ujian/hasil/(:num)', 'Admin\Exams::hasil/$1');
     $routes->get('ujian/analisis/(:num)', 'Admin\Exams::analisis/$1');
     $routes->get('ujian/jawaban/(:num)/(:num)', 'Admin\Exams::jawaban/$1/$2');
+    $routes->get('ujian/nilai-esai/(:num)/(:num)', 'Admin\Exams::nilaiEsai/$1/$2');
+    $routes->post('ujian/nilai-esai/(:num)/(:num)', 'Admin\Exams::simpanNilaiEsai/$1/$2');
     $routes->get('ujian/export/(:num)', 'Admin\Exams::export/$1');
     $routes->post('ujian/reset/(:num)', 'Admin\\Exams::resetAttempt/$1');
     $routes->post('ujian/reset-all/(:num)', 'Admin\\Exams::resetAllAttempts/$1');

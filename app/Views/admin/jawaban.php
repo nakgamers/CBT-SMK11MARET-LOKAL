@@ -11,6 +11,9 @@
     </p>
   </div>
   <div class="btn-row">
+    <?php if (! empty($attempt['perlu_penilaian'])): ?>
+      <a class="btn btn-sm" href="<?= site_url('admin/ujian/nilai-esai/' . $exam['id'] . '/' . (int) $siswa['id']) ?>">&#9998; Nilai Esai</a>
+    <?php endif ?>
     <a class="btn btn-ghost btn-sm" href="<?= site_url('admin/ujian/hasil/' . $exam['id']) ?>">&larr; Daftar Nilai</a>
   </div>
 </div>
@@ -22,15 +25,20 @@
     $poin = $totalBobot = 0;
     foreach ($daftar as $d) {
         $totalBobot += (int) $d['bobot'];
-        if ($d['benar'] === true) {
+        if (($d['tipe'] ?? 'pg') === 'esai') {
+            if (! empty($d['dinilai'])) {
+                $poin += (float) $d['nilai'];
+            }
+        } elseif ($d['benar'] === true) {
             $poin += (int) $d['bobot'];
         }
     }
+    $adaEsai = array_filter($daftar, static fn ($d) => ($d['tipe'] ?? 'pg') === 'esai') !== [];
 ?>
 
 <div class="stats">
   <div class="stat"><div class="ic">&#127942;</div><div>
-    <b><?= $selesai ? number_format((float) $attempt['skor'], 2, ',', '.') : '–' ?></b><span>Nilai</span>
+    <b><?= ! $selesai ? '–' : ($attempt['skor'] === null ? 'Menunggu' : number_format((float) $attempt['skor'], 2, ',', '.')) ?></b><span>Nilai<?= $attempt['skor'] === null && $selesai ? ' (menunggu penilaian esai)' : '' ?></span>
   </div></div>
   <div class="stat"><div class="ic">&#9989;</div><div><b><?= (int) $attempt['benar'] ?></b><span>Benar</span></div></div>
   <div class="stat"><div class="ic">&#10060;</div><div><b><?= (int) $attempt['salah'] ?></b><span>Salah</span></div></div>
@@ -90,6 +98,14 @@
             <td class="center"><b><?= (int) $d['no'] ?></b></td>
             <td style="min-width:300px">
               <div class="small"><?= esc(mb_strimwidth(cbt_soal_ringkas($d['teks']), 0, 120, '…')) ?></div>
+              <?php if (($d['tipe'] ?? 'pg') === 'esai'): ?>
+                <span class="badge badge-belum">Esai</span>
+                <?php if (! empty($d['jawaban_teks'])): ?>
+                  <div class="small" style="margin-top:.35rem;white-space:pre-wrap"><?= esc(mb_strimwidth((string) $d['jawaban_teks'], 0, 300, '…')) ?></div>
+                <?php else: ?>
+                  <div class="small dim" style="margin-top:.35rem">Tidak dijawab.</div>
+                <?php endif ?>
+              <?php else: ?>
               <div class="opsi-mini">
                 <?php foreach (\App\Models\QuestionModel::OPSI as $k): ?>
                   <?php
@@ -105,18 +121,29 @@
                   <span class="<?= $kelas ?>"><b><?= $k ?>.</b> <?= esc(mb_strimwidth($isiOpsi, 0, 24, '…')) ?></span>
                 <?php endforeach ?>
               </div>
+              <?php endif ?>
               <?php if ($d['ragu']): ?><span class="badge badge-belum">ditandai ragu</span><?php endif ?>
             </td>
             <td class="center">
-              <?php if ($d['jawaban'] === null || $d['jawaban'] === ''): ?>
+              <?php if (($d['tipe'] ?? 'pg') === 'esai'): ?>
+                <span class="dim">–</span>
+              <?php elseif ($d['jawaban'] === null || $d['jawaban'] === ''): ?>
                 <span class="dim" title="Tidak dijawab">–</span>
               <?php else: ?>
                 <span class="mono"><b><?= esc(strtoupper($d['jawaban'])) ?></b></span>
               <?php endif ?>
             </td>
-            <td class="center mono"><?= esc($d['kunci']) ?></td>
+            <td class="center mono"><?= ($d['tipe'] ?? 'pg') === 'esai' ? '–' : esc($d['kunci']) ?></td>
             <td class="center">
-              <?php if ($d['benar'] === null): ?>
+              <?php if (($d['tipe'] ?? 'pg') === 'esai'): ?>
+                <?php if (empty($d['jawaban_teks'])): ?>
+                  <span class="badge badge-nonaktif">&#9711; Kosong</span>
+                <?php elseif (! empty($d['dinilai'])): ?>
+                  <span class="badge badge-berlangsung">Nilai <?= esc((string) $d['nilai']) ?> / <?= (int) $d['bobot'] ?></span>
+                <?php else: ?>
+                  <span class="badge badge-belum">Belum dinilai</span>
+                <?php endif ?>
+              <?php elseif ($d['benar'] === null): ?>
                 <span class="badge badge-nonaktif">&#9711; Kosong</span>
               <?php elseif ($d['benar']): ?>
                 <span class="badge badge-berlangsung">&#10003; Benar</span>

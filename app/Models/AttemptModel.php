@@ -12,7 +12,7 @@ class AttemptModel extends Model
     protected $useTimestamps = true;
     protected $allowedFields = [
         'exam_id', 'student_id', 'urutan', 'started_at', 'deadline_at',
-        'submitted_at', 'status', 'skor', 'benar', 'salah', 'kosong', 'ip',
+        'submitted_at', 'status', 'skor', 'perlu_penilaian', 'benar', 'salah', 'kosong', 'ip',
         'pelanggaran_cheat', 'pelanggaran_terakhir_at',
         'gangguan_koneksi', 'gangguan_koneksi_terakhir_at',
     ];
@@ -52,8 +52,11 @@ class AttemptModel extends Model
     }
 
     /**
-     * Catat siswa meninggalkan halaman ujian dan kosongkan seluruh jawabannya.
-     * Pada pelanggaran ketiga attempt langsung difinalisasi dengan jawaban kosong.
+     * Catat siswa meninggalkan halaman ujian dan kosongkan jawaban
+     * pilihan ganda attempt ini. Jawaban esai DIPERTAHANKAN — teks panjang
+     * yang sudah diketik siswa tidak boleh hilang karena pelanggaran
+     * (destruktif dan tidak bisa dipulihkan).
+     * Pada pelanggaran ketiga attempt langsung difinalisasi.
      *
      * @return array{attempt: array, pelanggaran: int, dihentikan: bool}|null
      */
@@ -73,7 +76,13 @@ class AttemptModel extends Model
         }
 
         $pelanggaran = min(3, (int) ($attempt['pelanggaran_cheat'] ?? 0) + 1);
-        $this->db->table('answers')->where('attempt_id', $attemptId)->delete();
+        // Hapus HANYA jawaban PG (join questions, filter tipe='pg').
+        // Jawaban esai (jawaban_teks) dipertahankan apa adanya.
+        $this->db->query(
+            'DELETE a FROM answers a JOIN questions q ON q.id = a.question_id
+             WHERE a.attempt_id = ? AND q.tipe = ?',
+            [$attemptId, 'pg']
+        );
         $this->update($attemptId, [
             'pelanggaran_cheat'       => $pelanggaran,
             'pelanggaran_terakhir_at' => date('Y-m-d H:i:s'),
@@ -133,6 +142,11 @@ class AttemptModel extends Model
      * Nilai attempt & tandai selesai. Satu-satunya tempat skor dihitung —
      * dipakai submit manual maupun auto-submit saat waktu habis.
      * Idempoten: attempt yang sudah 'selesai' langsung dikembalikan apa adanya.
+     *
+     * Soal PG dinilai seperti sebelumnya (benar bila jawaban == kunci).
+     * Soal esai TIDAK auto-dinilai: attempt ditandai perlu_penilaian=1 dan
+     * skor dibiarkan NULL sampai semua esai dinilai guru lewat
+     * hitungUlangSkor(). Benar/salah/kosong hanya menghitung soal PG.
      */
     public function finalisasi(int $attemptId): array
     {
@@ -149,10 +163,12 @@ class AttemptModel extends Model
             $ids = [0]; // hindari pembagian nol pada ujian tanpa soal
         }
 
+        $tipe  = [];
         $kunci = [];
         $bobot = [];
         foreach (model(QuestionModel::class)->whereIn('id', $ids)->findAll() as $q) {
-            $kunci[(int) $q['id']] = strtoupper((string) $q['kunci']);
+            $tipe[(int) $q['id']]  = (string) ($q['tipe'] ?? 'pg');
+            $kunci[(int) $q['id']] = strtoupper((string) ($q['kunci'] ?? ''));
             $bobot[(int) $q['id']] = max(1, (int) $q['bobot']);
         }
 
@@ -162,9 +178,17 @@ class AttemptModel extends Model
         $benar = $salah = $kosong = 0;
         $poin  = 0;
         $total = 0;
+        $adaEsai = false;
 
         foreach ($ids as $qid) {
             $total += $bobot[$qid] ?? 1;
+
+            // Esai: tidak dihitung benar/salah/kosong, tidak auto-dinilai.
+            if (($tipe[$qid] ?? 'pg') === 'esai') {
+                $adaEsai = true;
+                continue;
+            }
+
             $isi = strtoupper((string) ($jawab[$qid]['jawaban'] ?? ''));
 
             if ($isi === '') {
@@ -173,7 +197,7 @@ class AttemptModel extends Model
                 continue;
             }
 
-            $cocok = isset($kunci[$qid]) && $isi === $kunci[$qid];
+            $cocok = isset($kunci[$qid]) && $kunci[$qid] !== '' && $isi === $kunci[$qid];
             if ($cocok) {
                 $benar++;
                 $poin += $bobot[$qid] ?? 1;
@@ -186,16 +210,86 @@ class AttemptModel extends Model
             }
         }
 
-        $skor = $total > 0 ? round($poin / $total * 100, 2) : 0.0;
+        // Tanpa esai: skor final seperti dulu. Dengan esai: skor ditunda
+        // (NULL) sampai guru menilai semua esai — lihat hitungUlangSkor().
+        $skor = $adaEsai ? null : ($total > 0 ? round($poin / $total * 100, 2) : 0.0);
 
         $this->update($attemptId, [
-            'status'       => 'selesai',
-            'submitted_at' => date('Y-m-d H:i:s'),
-            'benar'        => $benar,
-            'salah'        => $salah,
-            'kosong'       => $kosong,
-            'skor'         => $skor,
+            'status'          => 'selesai',
+            'submitted_at'    => date('Y-m-d H:i:s'),
+            'benar'           => $benar,
+            'salah'           => $salah,
+            'kosong'          => $kosong,
+            'skor'            => $skor,
+            'perlu_penilaian' => $adaEsai ? 1 : 0,
         ]);
+
+        return $this->find($attemptId);
+    }
+
+    /**
+     * Hitung ulang skor setelah guru menilai jawaban esai.
+     * Rumus: skor = (poin PG + poin esai) / total bobot semua soal × 100.
+     *
+     * Hanya menghitung bila attempt sudah 'selesai'. Bila masih ada esai
+     * yang belum dinilai, skor tetap NULL dan perlu_penilaian tetap 1.
+     */
+    public function hitungUlangSkor(int $attemptId): array
+    {
+        $attempt = $this->find($attemptId);
+        if (! $attempt) {
+            throw new \RuntimeException('Attempt tidak ditemukan: ' . $attemptId);
+        }
+        if ($attempt['status'] !== 'selesai') {
+            return $attempt;
+        }
+
+        $ids = $this->urutanIds($attempt);
+        if ($ids === []) {
+            return $attempt;
+        }
+
+        $tipe  = [];
+        $bobot = [];
+        foreach (model(QuestionModel::class)->whereIn('id', $ids)->findAll() as $q) {
+            $tipe[(int) $q['id']]  = (string) ($q['tipe'] ?? 'pg');
+            $bobot[(int) $q['id']] = max(1, (int) $q['bobot']);
+        }
+
+        $jawab  = model(AnswerModel::class)->petaAttempt($attemptId);
+        $total  = 0;
+        $poinPg = 0;
+        $poinEsai = 0.0;
+        $belumDinilai = false;
+
+        foreach ($ids as $qid) {
+            $b = $bobot[$qid] ?? 1;
+            $total += $b;
+
+            if (($tipe[$qid] ?? 'pg') === 'esai') {
+                $a = $jawab[$qid] ?? null;
+                if ($a === null || (int) ($a['dinilai'] ?? 0) !== 1) {
+                    $belumDinilai = true;
+                    continue;
+                }
+                // Nilai esai dijepit 0..bobot — jangan sampai melebihi bobot soal.
+                $poinEsai += min($b, max(0, (float) ($a['nilai'] ?? 0)));
+                continue;
+            }
+
+            if (! empty($jawab[$qid]['benar'])) {
+                $poinPg += $b;
+            }
+        }
+
+        if ($belumDinilai) {
+            $this->update($attemptId, ['skor' => null, 'perlu_penilaian' => 1]);
+
+            return $this->find($attemptId);
+        }
+
+        $skor = $total > 0 ? round(($poinPg + $poinEsai) / $total * 100, 2) : 0.0;
+        $this->update($attemptId, ['skor' => $skor, 'perlu_penilaian' => 0]);
 
         return $this->find($attemptId);
     }

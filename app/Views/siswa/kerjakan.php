@@ -58,6 +58,11 @@ $wmSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="260" viewB
   background-repeat: repeat;
   background-image: url("data:image/svg+xml,<?= rawurlencode($wmSvg) ?>");
 }
+.esai-input {
+  width: 100%; min-height: 9rem; padding: .7rem .8rem;
+  border: 1px solid #cbd5e1; border-radius: .5rem;
+  font: inherit; resize: vertical;
+}
 .exam-content { position: relative; z-index: 2; }
 </style>
 </head>
@@ -98,10 +103,10 @@ $wmSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="260" viewB
     <?php endif ?>
 
     <?php foreach ($soal as $i => $q): ?>
-      <div class="q-card q-page<?= $i === 0 ? '' : ' hidden' ?>" data-i="<?= $i ?>" data-qid="<?= (int) $q['id'] ?>">
+      <div class="q-card q-page<?= $i === 0 ? '' : ' hidden' ?>" data-i="<?= $i ?>" data-qid="<?= (int) $q['id'] ?>" data-tipe="<?= esc($q['tipe'] ?? 'pg', 'attr') ?>">
         <div class="q-head">
           <div class="no"><?= $i + 1 ?></div>
-          <div class="of">Soal <?= $i + 1 ?> dari <?= count($soal) ?> &middot; bobot <?= (int) $q['bobot'] ?></div>
+          <div class="of">Soal <?= $i + 1 ?> dari <?= count($soal) ?> &middot; bobot <?= (int) $q['bobot'] ?><?= ($q['tipe'] ?? 'pg') === 'esai' ? ' &middot; Esai' : '' ?></div>
           <label class="check ragu-lbl">
             <input type="checkbox" class="ragu-box" <?= ! empty($jawab[$q['id']]['ragu']) ? 'checked' : '' ?>>
             <span class="small">Tandai ragu</span>
@@ -118,6 +123,13 @@ $wmSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="260" viewB
             <?php endif ?>
           </div>
 
+          <?php if (($q['tipe'] ?? 'pg') === 'esai'): ?>
+          <div>
+            <textarea class="esai-input" data-qid="<?= (int) $q['id'] ?>" rows="6" maxlength="5000"
+                      placeholder="Tulis jawaban Anda di sini..."><?= esc($jawab[$q['id']]['jawaban_teks'] ?? '') ?></textarea>
+            <div class="small muted"><span class="esai-hitung"><?= mb_strlen((string) ($jawab[$q['id']]['jawaban_teks'] ?? '')) ?></span>/5000 karakter &middot; jawaban esai tersimpan otomatis &middot; dinilai manual oleh guru</div>
+          </div>
+          <?php else: ?>
           <div role="radiogroup" aria-labelledby="teks<?= (int) $q['id'] ?>">
           <?php foreach ($q['urut_opsi'] as $k):
               $isi = $q['opsi_' . strtolower($k)];
@@ -130,6 +142,7 @@ $wmSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="260" viewB
             </label>
           <?php endforeach ?>
           </div>
+          <?php endif ?>
         </div>
         <div class="q-foot">
           <button class="btn btn-ghost btn-sm" type="button" onclick="ke(<?= $i - 1 ?>)" <?= $i === 0 ? 'disabled' : '' ?>>&larr; Sebelumnya</button>
@@ -139,7 +152,7 @@ $wmSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="260" viewB
           <?php else: ?>
             <button class="btn btn-sm btn-ok" type="button" onclick="kumpul()">Kumpulkan Jawaban</button>
           <?php endif ?>
-          <button class="btn btn-ghost btn-sm ksg" type="button" onclick="hapusJawab(this)" disabled>Kosongkan pilihan</button>
+          <button class="btn btn-ghost btn-sm ksg" type="button" onclick="hapusJawab(this)" <?= empty($jawab[$q['id']]['jawaban']) && empty($jawab[$q['id']]['jawaban_teks']) ? 'disabled' : '' ?>><?= ($q['tipe'] ?? 'pg') === 'esai' ? 'Kosongkan jawaban' : 'Kosongkan pilihan' ?></button>
         </div>
       </div>
     <?php endforeach ?>
@@ -149,7 +162,7 @@ $wmSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="260" viewB
     <div class="h">Navigasi Soal</div>
     <div class="nav-grid" id="navGrid">
       <?php foreach ($soal as $i => $q):
-          $terisi = ! empty($jawab[$q['id']]['jawaban']);
+          $terisi = ! empty($jawab[$q['id']]['jawaban']) || ! empty($jawab[$q['id']]['jawaban_teks']);
           $ragu   = ! empty($jawab[$q['id']]['ragu']);
           $cls    = trim(($terisi ? 'done ' : '') . ($ragu ? 'ragu' : ''));
       ?>
@@ -377,14 +390,20 @@ async function kirim(qid, jawaban, ragu) {
 }
 
 function resetJawabanLokal() {
+  // Jawaban esai DIPERTAHANKAN saat pelanggaran — hanya pilihan ganda
+  // yang direset (lihat AttemptModel::catatPelanggaran).
   pages.forEach(page => {
+    if (page.dataset.tipe === 'esai') return;
     page.querySelectorAll('input[type=radio]').forEach(radio => { radio.checked = false; });
     page.querySelectorAll('.opt').forEach(option => option.classList.remove('sel'));
     page.querySelectorAll('.ragu-box').forEach(box => { box.checked = false; });
     const kosongkan = page.querySelector('.ksg');
     if (kosongkan) kosongkan.disabled = true;
   });
-  navBtn.forEach(button => button.classList.remove('done', 'ragu'));
+  navBtn.forEach((button, i) => {
+    if (pages[i]?.dataset.tipe === 'esai') return;
+    button.classList.remove('done', 'ragu');
+  });
   hitung();
 }
 
@@ -395,8 +414,8 @@ async function laporPelanggaran() {
 
   const antiCheatState = document.getElementById('antiCheatState');
   antiCheatState.hidden = false;
-  antiCheatState.textContent = 'Terdeteksi keluar dari tab — jawaban direset';
-  status('jawaban direset', 'bad');
+  antiCheatState.textContent = 'Terdeteksi keluar dari tab — jawaban pilihan ganda direset (esai dipertahankan)';
+  status('jawaban pilihan ganda direset', 'bad');
 
   const body = new FormData();
   body.append(CSRF.name, CSRF.hash);
@@ -423,7 +442,7 @@ async function laporPelanggaran() {
       return;
     }
     if (response.ok && hasil.pelanggaran) {
-      antiCheatState.textContent = 'Terdeteksi curang ' + hasil.pelanggaran + '/3 — semua jawaban direset';
+      antiCheatState.textContent = 'Terdeteksi curang ' + hasil.pelanggaran + '/3 — jawaban pilihan ganda direset';
     } else if (!response.ok) {
       antiCheatState.textContent = 'Pelanggaran gagal dicatat. Hubungi pengawas.';
     }
@@ -576,6 +595,21 @@ window.addEventListener('online', () => {
 });
 if (!navigator.onLine) tampilkanOverlayKoneksi();
 
+/* esai: autosave teks dengan debounce 800ms */
+let esaiTimer = {};
+document.addEventListener('input', e => {
+  if (!e.target.matches('.esai-input')) return;
+  const ta = e.target;
+  const page = ta.closest('.q-page');
+  const hitungEl = page.querySelector('.esai-hitung');
+  if (hitungEl) hitungEl.textContent = ta.value.length;
+  navBtn[+page.dataset.i]?.classList.toggle('done', ta.value.trim() !== '');
+  page.querySelector('.ksg').disabled = ta.value.trim() === '';
+  hitung();
+  clearTimeout(esaiTimer[ta.dataset.qid]);
+  esaiTimer[ta.dataset.qid] = setTimeout(() => kirim(ta.dataset.qid, ta.value), 800);
+});
+
 /* pilih opsi */
 document.addEventListener('change', e => {
   if (e.target.matches('.q-page input[type=radio]')) {
@@ -597,6 +631,18 @@ document.addEventListener('change', e => {
 
 function hapusJawab(btn) {
   const page = btn.closest('.q-page');
+  if (page.dataset.tipe === 'esai') {
+    const ta = page.querySelector('.esai-input');
+    if (!ta) return;
+    ta.value = '';
+    const hitungEl = page.querySelector('.esai-hitung');
+    if (hitungEl) hitungEl.textContent = '0';
+    navBtn[+page.dataset.i]?.classList.remove('done');
+    btn.disabled = true;
+    hitung();
+    kirim(page.dataset.qid, '');
+    return;
+  }
   page.querySelectorAll('input[type=radio]').forEach(r => r.checked = false);
   page.querySelectorAll('.opt').forEach(o => o.classList.remove('sel'));
   navBtn[+page.dataset.i]?.classList.remove('done');
