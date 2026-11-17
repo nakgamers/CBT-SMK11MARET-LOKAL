@@ -326,6 +326,20 @@ class CbtApiTest extends BaseCommand
             $att2b = model(AttemptModel::class)->find((int) $att2['id']);
             $this->ok($att2b['status'] === 'berlangsung', 'Attempt TIDAK auto-finalisasi oleh endpoint jawab');
 
+            // ------------------------------------------------------- I-b. pause-timer API
+            CLI::newLine();
+            CLI::write('I-b. Pause-timer API (mekanisme deadline mundur)', 'yellow');
+            $dlSebelum = (string) model(AttemptModel::class)->find((int) $att2['id'])['deadline_at'];
+            $r = $this->apiJson('POST', 'api/v1/ujian/' . $ids['exam'] . '/pause-timer', ['pause_seconds' => 600], $this->token2);
+            $this->ok($r['code'] === 200 && ($r['json']['ok'] ?? false) === true, 'Pause-timer 600 detik -> 200');
+            $dlSesudah = (string) model(AttemptModel::class)->find((int) $att2['id'])['deadline_at'];
+            $this->ok(strtotime($dlSesudah) - strtotime($dlSebelum) === 600, 'deadline_at mundur tepat 600 detik via pause-timer');
+            $this->ok(($r['json']['sisa_detik'] ?? 0) > 0, 'Pause-timer mengembalikan sisa_detik > 0');
+            $r = $this->apiJson('POST', 'api/v1/ujian/' . $ids['exam'] . '/pause-timer', ['pause_seconds' => 90000], $this->token2);
+            $this->ok($r['code'] === 422, 'pause_seconds > 86400 -> 422');
+            $r = $this->apiJson('POST', 'api/v1/ujian/' . $ids['exam'] . '/pause-timer', ['pause_seconds' => -5], $this->token2);
+            $this->ok($r['code'] === 422, 'pause_seconds negatif -> 422');
+
             // ------------------------------------------------------- J. web esai
             CLI::newLine();
             CLI::write('J. Jalur web: lembar kerja esai + autosave teks', 'yellow');
