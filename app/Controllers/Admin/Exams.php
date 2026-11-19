@@ -84,6 +84,7 @@ class Exams extends BaseController
             'nama'            => trim((string) $this->request->getPost('nama')),
             'bank_id'         => (int) $this->request->getPost('bank_id'),
             'kelas'           => $kelas,
+            'ruang'           => mb_substr(trim((string) $this->request->getPost('ruang')), 0, 50) ?: null,
             'jumlah_soal'     => max(0, (int) $this->request->getPost('jumlah_soal')),
             'durasi_menit'    => max(1, (int) $this->request->getPost('durasi_menit')),
             'mulai_at'        => $sql($this->request->getPost('mulai_at')),
@@ -92,6 +93,7 @@ class Exams extends BaseController
             'acak_opsi'       => $this->request->getPost('acak_opsi') ? 1 : 0,
             'tampilkan_hasil' => $this->request->getPost('tampilkan_hasil') ? 1 : 0,
             'absen_selfie'    => $this->request->getPost('absen_selfie') ? 1 : 0,
+            'absen_ttd'       => $this->request->getPost('absen_ttd') ? 1 : 0,
             'token'           => strtoupper(trim((string) $this->request->getPost('token'))) ?: null,
             'aktif'           => $this->request->getPost('aktif') ? 1 : 0,
         ];

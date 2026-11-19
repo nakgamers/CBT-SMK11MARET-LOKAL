@@ -38,6 +38,17 @@ class Exam extends BaseController
             return redirect()->to($url);
         }
 
+        // Tanda tangan: wajib sebelum attempt dibuat (pengganti selfie).
+        if ((int) ($exam['absen_ttd'] ?? 0) === 1
+            && ! model(\App\Models\TtdModel::class)->untukSiswa($examId, (int) $siswa['id'])) {
+            $token = trim((string) $this->request->getGet('token'));
+            $url = site_url('siswa/ttd/' . $examId);
+            if ($token !== '') {
+                $url .= '?token=' . rawurlencode($token);
+            }
+            return redirect()->to($url);
+        }
+
         $jumlah = count(model(QuestionModel::class)->idsUntukUjian(
             (int) $exam['bank_id'],
             (int) $exam['jumlah_soal'],
@@ -71,6 +82,11 @@ class Exam extends BaseController
             if ((int) ($exam['absen_selfie'] ?? 0) === 1
                 && ! model(\App\Models\SelfieModel::class)->untukSiswa($examId, (int) $siswa['id'])) {
                 return redirect()->to(site_url('siswa/absen/' . $examId));
+            }
+            // gerbang kedua TTD: akses langsung /kerjakan tanpa tanda tangan ditolak
+            if ((int) ($exam['absen_ttd'] ?? 0) === 1
+                && ! model(\App\Models\TtdModel::class)->untukSiswa($examId, (int) $siswa['id'])) {
+                return redirect()->to(site_url('siswa/ttd/' . $examId));
             }
             if (! empty($exam['token'])) {
                 $kirim = strtoupper(trim((string) $this->request->getGet('token')));

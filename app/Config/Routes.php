@@ -29,6 +29,11 @@ $routes->group('siswa', ['filter' => 'studentAuth'], static function ($routes): 
     $routes->get('absen/(:num)', 'Selfie::index/$1');
     $routes->post('absen/(:num)/upload', 'Selfie::upload/$1');   // AJAX
     $routes->get('absen/(:num)/lihat/(:segment)', 'Selfie::lihat/$1/$2'); // nama file divalidasi ketat di controller
+
+    // tanda tangan (pengganti selfie)
+    $routes->get('ttd/(:num)', 'Ttd::index/$1');
+    $routes->post('ttd/(:num)/upload', 'Ttd::upload/$1');   // AJAX
+    $routes->get('ttd/(:num)/lihat/(:segment)', 'Ttd::lihat/$1/$2'); // nama file divalidasi ketat di controller
 });
 
 // ---------------------------------------------------------------- API v1 (aplikasi Android, token Bearer)
@@ -99,6 +104,13 @@ $routes->group('admin', ['filter' => 'adminAuth'], static function ($routes): vo
     $routes->get('absen/lihat/(:num)', 'Admin\Selfie::lihat/$1');
     $routes->post('absen/hapus/(:num)', 'Admin\Selfie::hapus/$1');
     $routes->post('absen/hapus-ujian/(:num)', 'Admin\Selfie::hapusUjian/$1');
+
+    // daftar hadir (tanda tangan)
+    $routes->get('ujian/daftar-hadir/(:num)', 'Admin\DaftarHadir::index/$1');
+    $routes->get('ujian/daftar-hadir/(:num)/excel', 'Admin\DaftarHadir::exportExcel/$1');
+    $routes->get('ujian/daftar-hadir/(:num)/pdf', 'Admin\DaftarHadir::exportPdf/$1');
+    $routes->get('ujian/daftar-hadir/(:num)/print', 'Admin\DaftarHadir::print/$1');
+    $routes->get('ujian/daftar-hadir/ttd/(:num)', 'Admin\DaftarHadir::lihat/$1');
 
     // akun admin sendiri
     $routes->get('akun', 'Admin\Akun::index');

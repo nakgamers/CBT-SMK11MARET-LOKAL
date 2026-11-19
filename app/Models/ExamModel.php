@@ -11,9 +11,9 @@ class ExamModel extends Model
     protected $returnType    = 'array';
     protected $useTimestamps = true;
     protected $allowedFields = [
-        'nama', 'bank_id', 'kelas', 'jumlah_soal', 'durasi_menit',
+        'nama', 'bank_id', 'kelas', 'ruang', 'jumlah_soal', 'durasi_menit',
         'mulai_at', 'selesai_at', 'acak_soal', 'acak_opsi',
-        'tampilkan_hasil', 'absen_selfie', 'token', 'aktif',
+        'tampilkan_hasil', 'absen_selfie', 'absen_ttd', 'token', 'aktif',
     ];
 
     protected $validationRules = [
