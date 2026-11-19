@@ -13,6 +13,7 @@
   </div>
   <div class="btn-row">
     <a class="btn btn-ghost btn-sm" href="<?= site_url('admin/ujian') ?>">&larr; Daftar Ujian</a>
+    <a class="btn btn-ghost btn-sm" href="<?= site_url('admin/ujian/daftar-hadir/' . $exam['id']) ?>">&#9997; Daftar Hadir</a>
     <?php if ($stat['selesai'] > 0): ?>
       <a class="btn btn-ghost btn-sm" href="<?= site_url('admin/ujian/analisis/' . $exam['id']) ?>">&#128269; Analisis Butir</a>
     <?php else: ?>
@@ -30,7 +31,6 @@
         </select>
         <button class="btn btn-sm" type="submit">&#11015; Export Excel</button>
       </form>
-      <a class="btn btn-ghost btn-sm" href="<?= site_url('admin/ujian/daftar-hadir/' . $exam['id']) ?>">&#9997; Daftar Hadir</a>
       <form method="post" action="<?= site_url('admin/ujian/reset-all/' . $exam['id']) ?>" style="display:inline"
             data-confirm="Reset SEMUA peserta? Seluruh jawaban ujian ini akan dihapus dan semua siswa bisa mengerjakan ulang.">
         <?= csrf_field() ?>

@@ -52,8 +52,6 @@
                 <img src="<?= site_url('admin/ujian/daftar-hadir/ttd/' . (int) $r['ttd_id']) ?>"
                      alt="Tanda tangan <?= esc($r['nama'], 'attr') ?>"
                      style="max-width:120px;max-height:35px;background:#fff">
-              <?php else: ?>
-                <span class="dim">-</span>
               <?php endif ?>
             </td>
           </tr>
