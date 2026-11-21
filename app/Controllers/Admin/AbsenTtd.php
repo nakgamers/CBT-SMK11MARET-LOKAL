@@ -44,6 +44,14 @@ class AbsenTtd extends BaseController
             $ruangTerpilih = trim((string) ($exam['ruang'] ?? ''));
         }
 
+        // Bila hanya ruang yang dipilih (belum ujian): tampilkan tombol
+        // ekspor untuk tiap ujian di ruang itu — tetap 1 file per ruang.
+        $ruangExams = [];
+        if (! $f['exam_id'] && $f['ruang'] !== '') {
+            $ruangExams = model(ExamModel::class)
+                ->where('ruang', $f['ruang'])->orderBy('mulai_at', 'DESC')->findAll();
+        }
+
         return view('admin/absen_ttd', [
             'title'        => 'Absen Tanda Tangan',
             'rows'         => $rows,
@@ -55,6 +63,7 @@ class AbsenTtd extends BaseController
             'kelas'        => array_column(model(StudentModel::class)->distinct()->select('kelas')->orderBy('kelas')->findAll(), 'kelas'),
             'ruang'        => $model->daftarRuang(),
             'ruangTerpilih' => $ruangTerpilih,
+            'ruangExams'   => $ruangExams,
             'totalKB'      => round($model->totalByte() / 1024),
         ]);
     }

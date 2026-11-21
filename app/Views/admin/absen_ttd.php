@@ -32,6 +32,12 @@
     <a class="btn btn-sm" href="<?= site_url('admin/ujian/daftar-hadir/' . $f['exam_id'] . '/excel' . $eksporQ) ?>">&#11015; Export Excel<?= $ruangTerpilih !== '' ? ' — ' . esc($ruangTerpilih) : '' ?></a>
     <a class="btn btn-ghost btn-sm" href="<?= site_url('admin/ujian/daftar-hadir/' . $f['exam_id'] . '/pdf' . $eksporQ) ?>">&#128196; Export PDF<?= $ruangTerpilih !== '' ? ' — ' . esc($ruangTerpilih) : '' ?></a>
     <button class="btn btn-ghost btn-sm" type="button" onclick="hapusUjian()">Hapus semua TTD ujian ini</button>
+  <?php elseif ($ruangExams !== []): ?>
+    <?php foreach ($ruangExams as $re): ?>
+      <?php $eksporR = $f['kelas'] !== '' ? '?kelas=' . urlencode($f['kelas']) : ''; ?>
+      <a class="btn btn-sm" href="<?= site_url('admin/ujian/daftar-hadir/' . (int) $re['id'] . '/excel' . $eksporR) ?>">&#11015; Export Excel — <?= esc($f['ruang']) ?> (<?= esc($re['nama']) ?>)</a>
+      <a class="btn btn-ghost btn-sm" href="<?= site_url('admin/ujian/daftar-hadir/' . (int) $re['id'] . '/pdf' . $eksporR) ?>">&#128196; Export PDF — <?= esc($f['ruang']) ?> (<?= esc($re['nama']) ?>)</a>
+    <?php endforeach ?>
   <?php endif ?>
 </form>
 
