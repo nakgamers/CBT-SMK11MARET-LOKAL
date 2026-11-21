@@ -98,12 +98,11 @@ $routes->group('admin', ['filter' => 'adminAuth'], static function ($routes): vo
     $routes->post('ujian/reset/(:num)', 'Admin\\Exams::resetAttempt/$1');
     $routes->post('ujian/reset-all/(:num)', 'Admin\\Exams::resetAllAttempts/$1');
 
-    // absen selfie
-    $routes->get('absen', 'Admin\Selfie::index');
-    $routes->get('absen/lihat/(:num)/full', 'Admin\Selfie::lihat/$1/full');
-    $routes->get('absen/lihat/(:num)', 'Admin\Selfie::lihat/$1');
-    $routes->post('absen/hapus/(:num)', 'Admin\Selfie::hapus/$1');
-    $routes->post('absen/hapus-ujian/(:num)', 'Admin\Selfie::hapusUjian/$1');
+    // absen tanda tangan (menggantikan galeri absen selfie)
+    $routes->get('absen', 'Admin\AbsenTtd::index');
+    $routes->get('absen/lihat/(:num)', 'Admin\AbsenTtd::lihat/$1');
+    $routes->post('absen/hapus/(:num)', 'Admin\AbsenTtd::hapus/$1');
+    $routes->post('absen/hapus-ujian/(:num)', 'Admin\AbsenTtd::hapusUjian/$1');
 
     // daftar hadir (tanda tangan)
     $routes->get('ujian/daftar-hadir/(:num)', 'Admin\DaftarHadir::index/$1');

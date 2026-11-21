@@ -57,6 +57,59 @@ class TtdModel extends Model
         return array_values(array_filter($rows, static fn ($r) => ExamModel::untukKelas($exam, (string) $r['kelas'])));
     }
 
+    /**
+     * Galeri admin tanda tangan, mengikuti pola SelfieModel::galeri.
+     * Filter: ujian, kelas, ruang (kolom exams.ruang), tanggal TTD, cari nama/NIS.
+     */
+    public function galeri(array $f = [], int $limit = 48, int $offset = 0): array
+    {
+        $q = $this->db->table('tanda_tangan t')
+            ->select('t.id, t.file_path, t.file_size, t.created_at,
+                      stu.nis, stu.nama, stu.kelas, e.nama AS ujian, e.ruang')
+            ->join('students stu', 'stu.id = t.student_id')
+            ->join('exams e', 'e.id = t.exam_id');
+
+        if (! empty($f['exam_id'])) {
+            $q->where('t.exam_id', (int) $f['exam_id']);
+        }
+        if (! empty($f['kelas'])) {
+            $q->where('stu.kelas', $f['kelas']);
+        }
+        if (! empty($f['ruang'])) {
+            $q->where('e.ruang', $f['ruang']);
+        }
+        if (! empty($f['tanggal'])) {
+            $q->where('DATE(t.created_at)', $f['tanggal']);
+        }
+        if (! empty($f['q'])) {
+            $like = '%' . $f['q'] . '%';
+            $q->groupStart()->like('stu.nama', $like, 'after')->orLike('stu.nis', $like, 'after')->groupEnd();
+        }
+
+        $total = (clone $q)->countAllResults(false);
+        $rows  = $q->orderBy('t.created_at', 'DESC')->limit($limit, $offset)->get()->getResultArray();
+
+        return [$rows, $total];
+    }
+
+    /** Daftar ruang ujian yang dipakai (untuk dropdown filter + ekspor per ruang). */
+    public function daftarRuang(): array
+    {
+        $rows = $this->db->table('exams')
+            ->select('ruang')->distinct()
+            ->where('ruang IS NOT NULL')->where('ruang !=', '')
+            ->orderBy('ruang')->get()->getResultArray();
+
+        return array_column($rows, 'ruang');
+    }
+
+    /** Total ukuran file TTD di disk (byte) untuk info penyimpanan admin. */
+    public function totalByte(): int
+    {
+        $row = $this->db->table('tanda_tangan')->selectSum('file_size', 'b')->get()->getRow();
+        return (int) ($row->b ?? 0);
+    }
+
     /** Daftar kelas peserta ujian (untuk dropdown filter daftar hadir). */
     public function daftarKelas(int $examId): array
     {
