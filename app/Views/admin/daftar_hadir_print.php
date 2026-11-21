@@ -11,12 +11,12 @@
   th, td { border: 1px solid #111; padding: 5px 8px; text-align: left; vertical-align: middle; }
   th { background: #eee; text-align: center; }
   td.no, td.nis { text-align: center; }
-  td.ttd img { max-width: 120px; max-height: 35px; display: block; }
+  td.ttd img { max-width: 95px; max-height: 32px; display: block; }
   .no-print { margin-bottom: 16px; }
   @media print {
     .no-print { display: none; }
     body { margin: 0; }
-    @page { size: A4 landscape; }
+    @page { size: A4 portrait; }
   }
 </style>
 </head>
@@ -31,11 +31,11 @@
 </p>
 <table>
   <thead><tr>
-    <th style="width:5%">No</th>
-    <th style="width:16%">No Peserta</th>
-    <th style="width:36%">Nama</th>
-    <th style="width:15%">Ruang</th>
-    <th style="width:28%">TTD</th>
+    <th style="width:6%">No</th>
+    <th style="width:18%">No Peserta</th>
+    <th style="width:40%">Nama</th>
+    <th style="width:16%">Ruang</th>
+    <th style="width:20%">TTD</th>
   </tr></thead>
   <tbody>
   <?php foreach ($daftar as $i => $r): ?>

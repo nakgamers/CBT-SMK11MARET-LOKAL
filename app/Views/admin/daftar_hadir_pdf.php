@@ -11,7 +11,7 @@
   th, td { border: 1px solid #111; padding: 4pt 6pt; text-align: left; vertical-align: middle; }
   th { background: #e5e7eb; text-align: center; }
   td.no, td.nis { text-align: center; }
-  td.ttd img { max-width: 120px; max-height: 35px; display: block; }
+  td.ttd img { max-width: 95px; max-height: 32px; display: block; }
 </style>
 </head>
 <body>
@@ -24,11 +24,11 @@
 </p>
 <table>
   <thead><tr>
-    <th style="width:5%">No</th>
-    <th style="width:16%">No Peserta</th>
-    <th style="width:36%">Nama</th>
-    <th style="width:15%">Ruang</th>
-    <th style="width:28%">TTD</th>
+    <th style="width:6%">No</th>
+    <th style="width:18%">No Peserta</th>
+    <th style="width:40%">Nama</th>
+    <th style="width:16%">Ruang</th>
+    <th style="width:20%">TTD</th>
   </tr></thead>
   <tbody>
   <?php foreach ($daftar as $i => $r): ?>

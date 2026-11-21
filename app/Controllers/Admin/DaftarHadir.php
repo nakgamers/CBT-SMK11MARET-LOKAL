@@ -150,19 +150,9 @@ class DaftarHadir extends BaseController
                 ->with('error', 'Belum ada peserta pada kelas tersebut.');
         }
 
-        // TTD sebagai data-URI supaya Dompdf bisa merendernya tanpa akses file
-        $store = new TtdStore();
-        $daftar = $ctx['daftar'];
-        foreach ($daftar as &$r) {
-            $r['ttd_data'] = null;
-            if (! empty($r['file_path'])) {
-                $abs = $store->path((string) $r['file_path']);
-                if ($abs !== null) {
-                    $r['ttd_data'] = 'data:image/png;base64,' . base64_encode((string) file_get_contents($abs));
-                }
-            }
-        }
-        unset($r);
+        // TTD sebagai data-URI (coretan ditebalkan) supaya Dompdf bisa
+        // merendernya tanpa akses file
+        $daftar = $this->denganTtd($ctx['daftar']);
 
         $html = view('admin/daftar_hadir_pdf', [
             'exam'    => $ctx['exam'],
@@ -173,7 +163,7 @@ class DaftarHadir extends BaseController
 
         $pdf = new Dompdf();
         $pdf->loadHtml($html, 'UTF-8');
-        $pdf->setPaper('A4', 'landscape');
+        $pdf->setPaper('A4', 'portrait');
         $pdf->render();
 
         $nama = 'daftar-hadir-' . ResultExport::slug($ctx['exam']['nama'])
@@ -193,18 +183,7 @@ class DaftarHadir extends BaseController
             return redirect()->to(site_url('admin/ujian'))->with('error', 'Ujian tidak ditemukan.');
         }
 
-        $store = new TtdStore();
-        $daftar = $ctx['daftar'];
-        foreach ($daftar as &$r) {
-            $r['ttd_data'] = null;
-            if (! empty($r['file_path'])) {
-                $abs = $store->path((string) $r['file_path']);
-                if ($abs !== null) {
-                    $r['ttd_data'] = 'data:image/png;base64,' . base64_encode((string) file_get_contents($abs));
-                }
-            }
-        }
-        unset($r);
+        $daftar = $this->denganTtd($ctx['daftar']);
 
         return view('admin/daftar_hadir_print', [
             'title'   => 'Daftar Hadir — ' . $ctx['exam']['nama'],
@@ -213,6 +192,62 @@ class DaftarHadir extends BaseController
             'kelas'   => $ctx['kelas'],
             'tanggal' => $this->tanggalPanjang($ctx['exam']['mulai_at']),
         ]);
+    }
+
+
+    /**
+     * Tempel data-URI TTD ke tiap baris daftar, dengan coretan DITEBALKAN.
+     * TTD digambar tipis di canvas (garis ~2,5px) lalu dikecilkan saat
+     * dicetak — tanpa penebalan, coretannya nyaris hilang. Dilasi 3x3:
+     * tiap piksel gelap ikut menggelapkan tetangga 1px di sekelilingnya.
+     */
+    private function denganTtd(array $daftar): array
+    {
+        $store = new TtdStore();
+        foreach ($daftar as &$r) {
+            $r['ttd_data'] = null;
+            if (! empty($r['file_path'])) {
+                $abs = $store->path((string) $r['file_path']);
+                if ($abs !== null) {
+                    $bin = (string) file_get_contents($abs);
+                    $r['ttd_data'] = 'data:image/png;base64,' . base64_encode($this->tebalkanTtd($bin));
+                }
+            }
+        }
+        unset($r);
+
+        return $daftar;
+    }
+
+    /** Dilasi 3x3 pada PNG TTD berlatar putih; gagal baca -> kembalikan asli. */
+    private function tebalkanTtd(string $bin): string
+    {
+        $src = @imagecreatefromstring($bin);
+        if ($src === false) {
+            return $bin;
+        }
+        $w = imagesx($src);
+        $h = imagesy($src);
+        $dst = imagecreatetruecolor($w, $h);
+        $putih = imagecolorallocate($dst, 255, 255, 255);
+        imagefilledrectangle($dst, 0, 0, $w, $h, $putih);
+        $hitam = imagecolorallocate($dst, 17, 24, 39);
+        for ($y = 0; $y < $h; $y++) {
+            for ($x = 0; $x < $w; $x++) {
+                $c = imagecolorat($src, $x, $y);
+                // coretan canvas hitam di atas putih: gelap = ada coretan
+                if ((($c >> 16) & 0xFF) + (($c >> 8) & 0xFF) + ($c & 0xFF) < 540) {
+                    imagefilledrectangle($dst, $x - 1, $y - 1, $x + 1, $y + 1, $hitam);
+                }
+            }
+        }
+        imagedestroy($src);
+        ob_start();
+        imagepng($dst, null, 6);
+        $out = (string) ob_get_clean();
+        imagedestroy($dst);
+
+        return $out !== '' ? $out : $bin;
     }
 
     // ------------------------------------------------------------------ util
