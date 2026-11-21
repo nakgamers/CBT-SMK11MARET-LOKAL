@@ -52,6 +52,18 @@ class AbsenTtd extends BaseController
                 ->where('ruang', $f['ruang'])->orderBy('mulai_at', 'DESC')->findAll();
         }
 
+        // Daftar semua ruang beserta ujiannya, supaya tombol ekspor per ruang
+        // selalu terlihat — tidak perlu memilih filter dulu.
+        $semuaRuang = [];
+        if (! $f['exam_id'] && $f['ruang'] === '') {
+            $semua = model(ExamModel::class)
+                ->where('ruang IS NOT NULL')->where('ruang !=', '')
+                ->orderBy('ruang')->orderBy('mulai_at', 'DESC')->findAll();
+            foreach ($semua as $e) {
+                $semuaRuang[trim((string) $e['ruang'])][] = $e;
+            }
+        }
+
         return view('admin/absen_ttd', [
             'title'        => 'Absen Tanda Tangan',
             'rows'         => $rows,
@@ -64,6 +76,7 @@ class AbsenTtd extends BaseController
             'ruang'        => $model->daftarRuang(),
             'ruangTerpilih' => $ruangTerpilih,
             'ruangExams'   => $ruangExams,
+            'semuaRuang'   => $semuaRuang,
             'totalKB'      => round($model->totalByte() / 1024),
         ]);
     }

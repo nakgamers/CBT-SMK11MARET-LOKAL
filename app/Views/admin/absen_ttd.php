@@ -41,6 +41,21 @@
   <?php endif ?>
 </form>
 
+<?php if ($semuaRuang !== []): ?>
+  <div class="card" style="margin-bottom:1rem">
+    <b>Download per ruang</b> <span class="muted">(1 file per ruang — pilih ruang, langsung unduh)</span>
+    <div class="btn-row" style="margin-top:.5rem;flex-wrap:wrap">
+      <?php foreach ($semuaRuang as $rNama => $rExams): ?>
+        <?php foreach ($rExams as $re): ?>
+          <?php $eksporR = $f['kelas'] !== '' ? '?kelas=' . urlencode($f['kelas']) : ''; ?>
+          <a class="btn btn-sm" href="<?= site_url('admin/ujian/daftar-hadir/' . (int) $re['id'] . '/excel' . $eksporR) ?>">&#11015; Excel — <?= esc($rNama) ?></a>
+          <a class="btn btn-ghost btn-sm" href="<?= site_url('admin/ujian/daftar-hadir/' . (int) $re['id'] . '/pdf' . $eksporR) ?>">&#128196; PDF — <?= esc($rNama) ?></a>
+        <?php endforeach ?>
+      <?php endforeach ?>
+    </div>
+  </div>
+<?php endif ?>
+
 <?php if ($rows === []): ?>
   <div class="card"><div class="empty"><span class="big">&#9997;</span>Belum ada tanda tangan.</div></div>
 <?php else: ?>
