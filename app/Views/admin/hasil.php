@@ -13,6 +13,7 @@
   </div>
   <div class="btn-row">
     <a class="btn btn-ghost btn-sm" href="<?= site_url('admin/ujian') ?>">&larr; Daftar Ujian</a>
+    <a class="btn btn-ghost btn-sm" href="<?= site_url('admin/ujian/daftar-hadir/' . $exam['id']) ?>">&#9997; Daftar Hadir</a>
     <?php if ($stat['selesai'] > 0): ?>
       <a class="btn btn-ghost btn-sm" href="<?= site_url('admin/ujian/analisis/' . $exam['id']) ?>">&#128269; Analisis Butir</a>
     <?php else: ?>
@@ -76,7 +77,7 @@
         </tr></thead>
         <tbody>
         <?php foreach ($hasil as $i => $h): ?>
-          <tr data-nama="<?= esc($h['nama'], 'attr') ?>" data-nis="<?= esc($h['nis'], 'attr') ?>" data-skor="<?= $h['status'] === 'selesai' ? (float) $h['skor'] : -1 ?>">
+          <tr data-nama="<?= esc($h['nama'], 'attr') ?>" data-nis="<?= esc($h['nis'], 'attr') ?>" data-skor="<?= ($h['status'] === 'selesai' && $h['skor'] !== null) ? (float) $h['skor'] : -1 ?>">
             <td><input type="checkbox" class="cekSiswa" value="<?= (int) $h['student_id'] ?>"></td>
             <td><?= $i + 1 ?></td>
             <td class="mono"><?= esc($h['nis']) ?></td>
@@ -92,10 +93,13 @@
             <td class="center" style="color:var(--ok)"><b><?= (int) $h['benar'] ?></b></td>
             <td class="center" style="color:var(--bad)"><?= (int) $h['salah'] ?></td>
             <td class="center dim"><?= (int) $h['kosong'] ?></td>
-            <td class="center"><b><?= $h['status'] === 'selesai' ? number_format((float) $h['skor'], 2, ',', '.') : '-' ?></b></td>
+            <td class="center"><b><?= $h['status'] === 'selesai' ? ($h['skor'] === null ? 'Menunggu' : number_format((float) $h['skor'], 2, ',', '.')) : '-' ?></b><?php if (! empty($h['perlu_penilaian'])): ?> <span class="badge badge-belum">perlu penilaian</span><?php endif ?></td>
             <td class="small"><?= $h['submitted_at'] ? tgl_id($h['submitted_at']) : '<span class="dim">-</span>' ?></td>
             <td class="act">
               <a class="btn btn-ghost btn-sm" href="<?= site_url('admin/ujian/jawaban/' . $exam['id'] . '/' . (int) $h['student_id']) ?>">Jawaban</a>
+              <?php if (! empty($h['perlu_penilaian'])): ?>
+                <a class="btn btn-sm" href="<?= site_url('admin/ujian/nilai-esai/' . $exam['id'] . '/' . (int) $h['student_id']) ?>">Nilai Esai</a>
+              <?php endif ?>
               <form method="post" action="<?= site_url('admin/ujian/reset/' . $exam['id']) ?>" style="display:inline"
                     data-confirm="Reset ujian <?= esc($h['nama'], 'attr') ?>? Jawaban lama akan hilang dan siswa bisa mengerjakan ulang.">
                 <?= csrf_field() ?>

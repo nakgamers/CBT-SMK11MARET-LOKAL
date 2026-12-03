@@ -106,6 +106,11 @@
           </div>
           <div class="field"><label for="e_durasi">Durasi (menit)</label><input type="number" id="e_durasi" name="durasi_menit" value="60" min="1" required></div>
           <div class="field">
+            <label for="e_ruang">Ruang Ujian</label>
+            <input type="text" id="e_ruang" name="ruang" maxlength="50" placeholder="mis. Ruang 1">
+            <div class="hint">Ditampilkan di kolom Ruang pada daftar hadir.</div>
+          </div>
+          <div class="field">
             <label for="e_token">Token Ujian</label>
             <input type="text" id="e_token" name="token" maxlength="10" placeholder="opsional" style="text-transform:uppercase">
             <div class="hint">Kosongkan bila tidak perlu.</div>
@@ -122,6 +127,7 @@
           <label class="check"><input type="checkbox" name="acak_opsi" id="e_acak_opsi" value="1"> Acak urutan opsi jawaban</label>
           <label class="check"><input type="checkbox" name="tampilkan_hasil" id="e_tampil" value="1" checked> Siswa boleh melihat nilainya sendiri setelah selesai</label>
           <label class="check"><input type="checkbox" name="absen_selfie" id="e_selfie" value="1"> Wajib absen selfie sebelum mulai (anti-joki)</label>
+          <label class="check"><input type="checkbox" name="absen_ttd" id="e_ttd" value="1"> Wajib tanda tangan sebelum mulai (pengganti selfie)</label>
           <label class="check"><input type="checkbox" name="aktif" id="e_aktif" value="1" checked> Ujian aktif</label>
         </div></div>
       </div>
@@ -151,12 +157,14 @@ function formUjian(e) {
   v('e_jumlah', e ? e.jumlah_soal : 0);
   v('e_durasi', e ? e.durasi_menit : 60);
   v('e_token', e && e.token ? e.token : '');
+  v('e_ruang', e && e.ruang ? e.ruang : '');
   v('e_mulai', e ? toLocal(e.mulai_at) : '');
   v('e_selesai', e ? toLocal(e.selesai_at) : '');
   c('e_acak_soal', e ? Number(e.acak_soal) === 1 : true);
   c('e_acak_opsi', e ? Number(e.acak_opsi) === 1 : false);
   c('e_tampil', e ? Number(e.tampilkan_hasil) === 1 : true);
   c('e_selfie', e ? Number(e.absen_selfie) === 1 : false);
+  c('e_ttd', e ? Number(e.absen_ttd) === 1 : false);
   c('e_aktif', e ? Number(e.aktif) === 1 : true);
 
   /* isi centang kelas dari nilai tersimpan ("*" atau "XII RPL 1,XII RPL 2") */

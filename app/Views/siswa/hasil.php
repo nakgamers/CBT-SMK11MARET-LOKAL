@@ -7,8 +7,13 @@
   <div class="card-body">
     <div class="score-hero">
       <div class="small muted"><?= esc($exam['nama']) ?> &middot; <?= esc($exam['bank_mapel'] ?? '-') ?></div>
-      <div class="n"><?= number_format((float) $attempt['skor'], 2, ',', '.') ?></div>
-      <div class="small muted">Nilai akhir (skala 100)</div>
+      <?php if ($attempt['skor'] === null): ?>
+        <div class="n" style="font-size:1.5rem">Menunggu penilaian</div>
+        <div class="small muted">Soal esai Anda masih dinilai guru. Nilai akhir akan muncul setelah semua esai dinilai.</div>
+      <?php else: ?>
+        <div class="n"><?= number_format((float) $attempt['skor'], 2, ',', '.') ?></div>
+        <div class="small muted">Nilai akhir (skala 100)</div>
+      <?php endif ?>
       <div class="score-pills">
         <span class="pill ok">Benar <?= (int) $attempt['benar'] ?></span>
         <span class="pill bad">Salah <?= (int) $attempt['salah'] ?></span>

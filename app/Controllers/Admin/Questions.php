@@ -28,35 +28,57 @@ class Questions extends BaseController
         $model = model(QuestionModel::class);
         $id    = (int) $this->request->getPost('id');
         $rich  = $this->request->getPost('_format') === 'rich-v1';
+        $tipe  = strtolower(trim((string) $this->request->getPost('tipe'))) === 'esai' ? 'esai' : 'pg';
         $isi   = static function ($nilai) use ($rich): string {
             $nilai = trim((string) $nilai);
 
             return $rich ? cbt_siapkan_html_soal($nilai) : cbt_bersihkan_office($nilai);
         };
 
-        $data = [
-            'bank_id' => $bankId,
-            'teks'    => $isi($this->request->getPost('teks')),
-            'opsi_a'  => $isi($this->request->getPost('opsi_a')),
-            'opsi_b'  => $isi($this->request->getPost('opsi_b')),
-            'opsi_c'  => $isi($this->request->getPost('opsi_c')),
-            'opsi_d'  => $isi($this->request->getPost('opsi_d')),
-            'opsi_e'  => $isi($this->request->getPost('opsi_e')),
-            'kunci'   => strtoupper(trim((string) $this->request->getPost('kunci'))),
-            'bobot'   => max(1, (int) $this->request->getPost('bobot')),
-        ];
+        if ($tipe === 'esai') {
+            // Esai: hanya teks + bobot. Opsi & kunci dikosongkan — bila soal
+            // ini sebelumnya PG, jejak opsi/kunci lama ikut dibersihkan.
+            $data = [
+                'bank_id' => $bankId,
+                'tipe'    => 'esai',
+                'teks'    => $isi($this->request->getPost('teks')),
+                'opsi_a'  => null,
+                'opsi_b'  => null,
+                'opsi_c'  => null,
+                'opsi_d'  => null,
+                'opsi_e'  => null,
+                'kunci'   => null,
+                'bobot'   => max(1, (int) $this->request->getPost('bobot')),
+            ];
+        } else {
+            $data = [
+                'bank_id' => $bankId,
+                'tipe'    => 'pg',
+                'teks'    => $isi($this->request->getPost('teks')),
+                'opsi_a'  => $isi($this->request->getPost('opsi_a')),
+                'opsi_b'  => $isi($this->request->getPost('opsi_b')),
+                'opsi_c'  => $isi($this->request->getPost('opsi_c')),
+                'opsi_d'  => $isi($this->request->getPost('opsi_d')),
+                'opsi_e'  => $isi($this->request->getPost('opsi_e')),
+                'kunci'   => strtoupper(trim((string) $this->request->getPost('kunci'))),
+                'bobot'   => max(1, (int) $this->request->getPost('bobot')),
+            ];
+        }
 
         if ($rich) {
-            foreach (['teks' => 'Pertanyaan', 'opsi_a' => 'Opsi A', 'opsi_b' => 'Opsi B', 'opsi_c' => 'Opsi C', 'opsi_d' => 'Opsi D', 'opsi_e' => 'Opsi E'] as $kolom => $label) {
+            $periksa = ['teks' => 'Pertanyaan'];
+            if ($tipe === 'pg') {
+                $periksa += ['opsi_a' => 'Opsi A', 'opsi_b' => 'Opsi B', 'opsi_c' => 'Opsi C', 'opsi_d' => 'Opsi D', 'opsi_e' => 'Opsi E'];
+            }
+            foreach ($periksa as $kolom => $label) {
                 if (cbt_html_teks_kosong($data[$kolom])) {
                     return redirect()->back()->with('error', $label . ' wajib diisi.')->withInput();
                 }
             }
         }
 
-        // kunci tidak boleh menunjuk opsi kosong (opsi A-E kini wajib semua,
-        // cek ini tetap ada sebagai jaring bila validasi model berubah)
-        if ($data['kunci'] !== '' && trim((string) ($data['opsi_' . strtolower($data['kunci'])] ?? '')) === '') {
+        // kunci tidak boleh menunjuk opsi kosong (PG saja; esai tidak punya kunci)
+        if ($tipe === 'pg' && $data['kunci'] !== '' && trim((string) ($data['opsi_' . strtolower($data['kunci'])] ?? '')) === '') {
             return redirect()->back()->with('error', 'Kunci ' . $data['kunci'] . ' menunjuk opsi yang kosong.')->withInput();
         }
 
